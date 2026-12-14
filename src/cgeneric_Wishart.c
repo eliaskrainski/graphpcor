@@ -31,6 +31,10 @@
 #include "graphpcor.h"
 #include "graphpcor_utils.h"
 
+double *inla_cgeneric_Wishart_dev(inla_cgeneric_cmd_tp cmd, double *theta, inla_cgeneric_data_tp *data) {
+  return inla_cgeneric_Wishart(cmd, &theta[0], &data[0]);
+}
+
 double *inla_cgeneric_Wishart(inla_cgeneric_cmd_tp cmd, double *theta, inla_cgeneric_data_tp *data)
 {
 
@@ -40,9 +44,9 @@ double *inla_cgeneric_Wishart(inla_cgeneric_cmd_tp cmd, double *theta, inla_cgen
 	// The parametrization for Q consider Q = LL' for
 	// diag(L) = {d_1, ..., d_N}, d_i = \exp(\theta_i)
 	// such that
-	// | d_1 |
-	// L = | l_1 d_2 |
-	// | l_2 l_3 d_3 |
+	//     | d_1         |
+	// L = | l_1 d_2     |
+	//     | l_2 l_3 d_3 |
 	// where l_i = \theta_{N+i}, i = 1 ... M-N = N(N-1)/2
 	//
 	// Given parameters
@@ -51,9 +55,9 @@ double *inla_cgeneric_Wishart(inla_cgeneric_cmd_tp cmd, double *theta, inla_cgen
 	// given as diagonal and its upper (lower) part:
 	// R_1, ..., R_n, R_{n+1}, ..., R_{M}, where M = N(N+1)/2
 	// for N = 3 we have M = 6 and
-	// | R_1 R_4 R_5 |
+	//     | R_1 R_4 R_5 |
 	// R = | R_4 R_2 R_6 |
-	// | R_5 R_6 R_3 |
+	//     | R_5 R_6 R_3 |
 	//
 	// It returns for if 'cmd' is
 	// 'graph': i,j index set for the upper triangle of Q;
@@ -175,126 +179,164 @@ double *inla_cgeneric_Wishart(inla_cgeneric_cmd_tp cmd, double *theta, inla_cgen
 	case INLA_CGENERIC_LOG_PRIOR:
 	{
 
-		// return log(c) + [ (r-(N+1))*log(|Q|) - tr(QR) ]/2 + |J|
-		// where
-		// c = 2^(rN/2) * |R|^{-r/2} *
-		// \pi^(N(N-1)/4) *
-		// \prod_j=1^N Gamma((r+1-j)/2)
-		// log(c)t is input
-		// J is the Jacobian
+	  ret = Calloc(1, double);
 
-		ret = Calloc(1, double);
+	  double qq[N * N], m2[N * N];
 
-		double qq[N * N], m1[N * N], m2[N * N], J[M * M];
+	  // build the precision matrix
+	  theta2precision(N, &theta[0], &qq[0]);
+	  /*
+	   if (debug > 999) {
+	   printMat(qq, N, N, "Q:");
+	   }
+	   */
+	  // RW product: m2 = qq %*% R
+	  char uplo = 'L';
+	  double alpha = 1.0, beta = 0.0;
+	  dsymm_(&uplo, &uplo, &N, &N, &alpha, &qq[0], &N, &R[0], &N, &beta, &m2[0], &N, F_ONE);
+	  /*
+	   if (debug > 999) {
+	   printMat(m2, N, N, "QR:");
+	   }
+	   */
+	  // trace
+	  double qrtrace = 0.0;
+	  k = 0;
+	  for (i = 0; i < N; i++) {
+	    qrtrace += m2[k];
+	    k += N + 1;
+	  }
+	  /*
+	   if (debug > 9) {
+	   printf("trace(QR) = %f \n", qrtrace);
+	   }
+	   */
 
-		// build the precision matrix
-		theta2precision(N, &theta[0], &qq[0]);
-/*
-		if (debug > 999) {
-			printMat(qq, N, N, "Q:");
-		}
-*/
-		// RW product: m2 =- qq %*% R
-		char uplo = 'L';
-		double alpha = 1.0, beta = 0.0;
-		dsymm_(&uplo, &uplo, &N, &N, &alpha, &qq[0], &N, &R[0], &N, &beta, &m2[0], &N, F_ONE);
-/*
-		if (debug > 999) {
-			printMat(m2, N, N, "QR:");
-		}
-*/
-		// trace
-		double qrtrace = 0.0;
-		k = 0;
-		for (i = 0; i < N; i++) {
-			qrtrace += m2[k];
-			k += N + 1;
-		}
-/*
-		 if (debug > 9) {
-			printf("trace(QR) = %f \n", qrtrace);
-		}
-*/
-		// Cholesky of Q
-		int info = 0;
-		dpotrf_(&uplo, &N, &qq[0], &N, &info, F_ONE);
-		double halfldetQ = 0.0;
-		for (i = 0; i < N; i++) {
-			halfldetQ += log(qq[i * N + i]);       // theta[i];
-		}
-/*
-		if (debug > 9) {
-			printf("0.5*ldet(Q) = %f \n", halfldetQ);
-		}
-*/
-		// compute J (numerical, using central difference)
-		// h is defined as in priorfunc_wishart_generic() function
-		// of r-inla/inlaprog/src/inla-priors.c
-		double h, daux;
-		h = 1.0e-6 * pow(exp(-halfldetQ), 1.0 / ((double) N));
-		for (i = 0; i < N; i++) {
-			if (h > 0.05 * qq[i * N + i])
-				h = 0.0499 * qq[i * N + i];
-		}
-		double h2 = 2.0 * h;
-/*
-		if (debug > 9) {
-			printf("hldQ = %f, h = %f\n", halfldetQ, h);
-		}
-*/
-		// compute J[M*M], first wrt diag(Q) then others
-		int kj;
-		for (kj = 0; kj < M; kj++) {
+	  // the log-prior
+	  ret[0] = lcprior;   // constant part
+	  ret[0] -= 0.5 * qrtrace;
 
-			// compute Q- and Q+
-			daux = theta[kj];
-			theta[kj] = daux - h;
-			theta2precision(N, &theta[0], &m1[0]);
-			theta[kj] = daux + h;
-			theta2precision(N, &theta[0], &m2[0]);
-			theta[kj] = daux;
+	  // now: the Jacobian part
 
-			// store derivatives
-			k = 0;
-			for (i = 0; i < N; i++) {
-				daux = (m2[i * N + i] - m1[i * N + i]) / h2;
-				J[kj * M + k] = daux;
-				k++;
-			}
-			for (i = 0; i < N; i++) {
-				for (j = i + 1; j < N; j++) {
-					daux = (m2[i * N + j] - m1[i * N + j]) / h2;
-					J[kj * M + k] = daux;
-					k++;
-				}
-			}
+	  int useBartlett = 0;
+	  if(data->n_ints>2) {
+	    useBartlett = data->ints[2]->ints[0];
+	  }
 
-		}
-/*
-		if (debug > 999) {
-			printMat(J, M, M, "J:");
-		}
-*/
-		int pivot[M], lwork = 2 * M + M + 1;
-		double work[lwork], tau[M];
-		dgeqp3_(&M, &M, &J[0], &M, &pivot[0], &tau[0], &work[0], &lwork, &info, F_ONE);
-		double ldJacobian = 0.0;
-		for (i = 0; i < M; i++) {
-			ldJacobian += log(fabs(J[i * M + i]));
-		}
-/*
-		if (debug > 99) {
-			printf("\ndet Jacobian = %f\n", ldJacobian);
-		}
-*/
-		if (ldJacobian < 0) {
-			ldJacobian *= -1.0;
-		}
-		// the log-prior
-		ret[0] = lcprior;			       // constant part
-		ret[0] += (dof - ((double) N) - 1.0) * halfldetQ;
-		ret[0] -= 0.5 * qrtrace;
-		ret[0] += ldJacobian;
+	  if(useBartlett) {
+	  // Bartlett decomposition
+	  // E(Q) = vS, S = AA'
+	  //           { \sqrt(V_i), i=j
+	  // B_{ij} =  { Z_ij      , i>j
+	  //           { 0         , i<j
+	  // V_i \sim Chi(v-i+1)
+	  // Z_ij \sim N(0, 1)
+
+	  // Q = ABB'A' \sim Wishart(v, S)
+	  // L = AB,
+	  // L_ii = exp(\theta_i)
+	  // L_ij = \theta_l, l = n+1, n+2, ..., M=n+n(n-1)/2
+
+	  // log p(\theta) = (n-v*n/2)log(2)-v/2|S|-lgamma(v/2) +
+	  //                 \sum_{i=1}^n (v-i+1)\theta_i +
+	  //                 -1/2 tr[S^{-1}L(\theta)L(\theta)']
+
+	  for(i=0; i<N; i++) {
+	    ret[0] += (dof-((double)i))*theta[i];
+	  }
+
+	  } else {
+
+	    // return log(c) + [ (r-(N+1))*log(|Q|) - tr(QR) ]/2 + |J|
+	    // where
+	    // c = 2^(rN/2) * |R|^{-r/2} *
+	    // \pi^(N(N-1)/4) *
+	    // \prod_j=1^N Gamma((r+1-j)/2)
+	    // log(c)t is input
+	    // J is the Jacobian
+
+	    double m1[N * N], J[M * M];
+
+	    // Cholesky of Q
+	    int info = 0;
+	    dpotrf_(&uplo, &N, &qq[0], &N, &info, F_ONE);
+	    double halfldetQ = 0.0;
+	    for (i = 0; i < N; i++) {
+	      halfldetQ += log(qq[i * N + i]);       // theta[i];
+	    }
+	    /*
+	     if (debug > 9) {
+	     printf("0.5*ldet(Q) = %f \n", halfldetQ);
+	     }
+	     */
+	    // compute J (numerical, using central difference)
+	    // h is defined as in priorfunc_wishart_generic() function
+	    // of r-inla/inlaprog/src/inla-priors.c
+	    double h, daux;
+	    h = 1.0e-6 * pow(exp(-halfldetQ), 1.0 / ((double) N));
+	    for (i = 0; i < N; i++) {
+	      if (h > 0.05 * qq[i * N + i])
+	        h = 0.0499 * qq[i * N + i];
+	    }
+	    double h2 = 2.0 * h;
+	    /*
+	     if (debug > 9) {
+	     printf("hldQ = %f, h = %f\n", halfldetQ, h);
+	     }
+	     */
+
+	    // compute J[M*M], first wrt diag(Q) then others
+	    int kj;
+	    for (kj = 0; kj < M; kj++) {
+
+	      // compute Q- and Q+
+	      daux = theta[kj];
+	      theta[kj] = daux - h;
+	      theta2precision(N, &theta[0], &m1[0]);
+	      theta[kj] = daux + h;
+	      theta2precision(N, &theta[0], &m2[0]);
+	      theta[kj] = daux;
+
+	      // store derivatives
+	      k = 0;
+	      for (i = 0; i < N; i++) {
+	        daux = (m2[i * N + i] - m1[i * N + i]) / h2;
+	        J[kj * M + k] = daux;
+	        k++;
+	      }
+	      for (i = 0; i < N; i++) {
+	        for (j = i + 1; j < N; j++) {
+	          daux = (m2[i * N + j] - m1[i * N + j]) / h2;
+	          J[kj * M + k] = daux;
+	          k++;
+	        }
+	      }
+
+	    }
+	    /*
+	     if (debug > 999) {
+	     printMat(J, M, M, "J:");
+	     }
+	     */
+	    int pivot[M], lwork = 2 * M + M + 1;
+	    double work[lwork], tau[M];
+	    dgeqp3_(&M, &M, &J[0], &M, &pivot[0], &tau[0], &work[0], &lwork, &info, F_ONE);
+	    double ldJacobian = 0.0;
+	    for (i = 0; i < M; i++) {
+	      ldJacobian += log(fabs(J[i * M + i]));
+	    }
+	    /*
+	     if (debug > 99) {
+	     printf("\ndet Jacobian = %f\n", ldJacobian);
+	     }
+	     */
+	    if (ldJacobian < 0) {
+	      ldJacobian *= -1.0;
+	    }
+	    ret[0] += (dof - ((double) N) - 1.0) * halfldetQ;
+	    ret[0] += ldJacobian;
+
+	  }  // end else
 
 	}
 
