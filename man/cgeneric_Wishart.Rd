@@ -10,13 +10,15 @@ cgeneric_Wishart(n, dof, R, ...)
 \arguments{
 \item{n}{integer to define the size of the precision matrix}
 
-\item{dof}{degrees of freedom model parameter}
+\item{dof}{degrees of freedom model parameter \eqn{\nu}}
 
 \item{R}{lower triangle of the scale matrix parameter}
 
 \item{...}{additional arguments passed on to
 \code{\link[INLAtools:cgeneric]{INLAtools::cgeneric()}}, such as \code{debug},
-\code{shlib} and \code{useINLAprecomp}.}
+\code{shlib}, \code{useINLAprecomp} and \code{useBartlett}
+where \code{useBartlett} is a logical to indicate if it is to
+use the Bartlett decomposition when computing the prior.}
 }
 \value{
 a \code{cgeneric}, \code{\link[INLAtools:cgeneric]{cgeneric()}} object.
@@ -26,9 +28,20 @@ Build an \code{cgeneric} to implement the Wishart
 prior for a precision matrix.
 }
 \details{
-For a random \eqn{p\times p} precision matrix \eqn{Q},
-given the parameters \eqn{d} and \eqn{R},
+Parametrization:
+\eqn{Q(\theta)=L(\theta)L(\theta)'},
+
+where \eqn{L(\theta)_{ii} = \exp(\theta_i)} and
+\eqn{L(\theta)_{ij}=\theta_{k}},
+for \eqn{k=n+(j-1)(2n-j)/2+i-j}.
+
+For a random \eqn{n\times n} precision matrix \eqn{Q},
+given the parameters \eqn{\nu} and \eqn{R},
 respectively scalar degree of freedom and the \emph{inverse}
-scale \eqn{p\times p} matrix the Wishart density is
-\deqn{|Q|^{(d-p-1)/2}\textrm{e}^{-tr(RQ)/2}|R|^{p/2}2^{-dp/2}\Gamma_p(n/2)^{-1}}
+scale \eqn{n\times n} matrix the Wishart density is
+\deqn{|Q|^{(n-\nu-1)/2}\textrm{e}^{-tr(RQ)/2}|R|^{\nu/2}2^{-n\nu/2}\Gamma_n(\nu/2)^{-1}}
+
+Using the Bartlett decomposition
+\deqn{p(\theta)=c\exp\{-tr(R L(\theta)L(\theta)')/2+\sum_{i=1}^n(\nu-i+1)\theta_i \}}
+where \eqn{c=2^{(n-n\nu/2)}|R|^{\nu/2}/\Gamma_n(\nu/2)}.
 }

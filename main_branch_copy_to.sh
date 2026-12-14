@@ -3,7 +3,7 @@ cp R/*R                  ../main_branch_graphpcor/R/
 cp data/*                ../main_branch_graphpcor/data/
 cp demo/*                ../main_branch_graphpcor/demo/
 cd examples
-cp Germany4.R PBC2.R PBC3.R SAheart_inla.R SAheart_stan.R swiss.R ../../main_branch_graphpcor/examples/
+cp -r uci_heart Germany4.R PBC2.R PBC3.R ../../main_branch_graphpcor/examples/
 cd ..
 cd src; cp *c *h ../../main_branch_graphpcor/src/; cd ..
 cp man/*Rd               ../main_branch_graphpcor/man/

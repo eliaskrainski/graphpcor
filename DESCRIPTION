@@ -1,29 +1,29 @@
 Package: graphpcor
 Type: Package
 Title: Models for Correlation Matrices Based on Graphs
-Version: 0.1.25.913
+Version: 0.1.25.915
 Maintainer: Elias Teixeira Krainski <elias.krainski@kaust.edu.sa>
 Authors@R: c(
  person(given = c("Elias"),
         family = "Teixeira Krainski",
         email = "elias.krainski@kaust.edu.sa",
-        role = c("cre", "aut", "cph"),
+        role = c("aut", "cre"),
         comment = c(ORCID = "0000-0002-7063-2615")),
  person(given = "Denis",
         family = "Rustand",
-        role = c("aut", "cph"),
+        role = c("ctb"),
         comment = c(ORCID = "0000-0001-9708-5220")),
  person(given = "Anna",
         family = "Freni-Sterrantino",
-        role = c("aut", "cph"),
+        role = c("ctb"),
         comment = c(ORCID = "0000-0002-6602-6209")),
  person(given = "Janet",
         family = "van Niekerk",
-        role = c("aut", "cph"),
+        role = c("ctb"),
         comment = c(ORCID = "0000-0002-4334-2057")),
  person(given = "Haavard",
         family = "Rue’",
-        role = "aut",
+        role = "ctb",
         comment = c(ORCID = "0000-0002-0222-1881"))
         )
 Description: Implement some models for 
