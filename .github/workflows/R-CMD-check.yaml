@@ -1,75 +1,116 @@
-# For help debugging build failures open an issue on the RStudio community with the 'github-actions' tag.
-# https://community.rstudio.com/new-topic?category=Package%20development&tags=github-actions
+# .github/workflows/R-CMD-check.yaml
+# R CMD check for graphpcor on platforms close to the CRAN check flavors
 on:
   push:
-    branches:
-      - main
+    branches: [main, master]
   pull_request:
-    branches:
-      - main
+  schedule:
+    - cron: "0 3 * * 1"   # weekly, to catch R-devel changes
+  workflow_dispatch:
 
 name: R-CMD-check
 
+permissions: read-all
+
 jobs:
-  R-CMD-check:
+  # Windows and macOS flavors, plus Ubuntu release. INLA is installed
+  # from GitHub, followed by its prebuilt binary.
+  runners:
+    name: ${{ matrix.config.cran }}
     runs-on: ${{ matrix.config.os }}
-
-    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
-
     strategy:
       fail-fast: false
       matrix:
         config:
-          - {os: macOS-latest, r: 'release'}
-          - {os: macOS-latest, r: 'oldrel-1'}
-          - {os: windows-latest, r: 'release'}
-          - {os: windows-latest, r: 'oldrel-1'}
-          - {os: ubuntu-latest, r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest, r: 'release'}
-          - {os: ubuntu-latest, r: 'oldrel-1'}
+          - {os: windows-latest, r: devel,    cran: r-devel-windows-x86_64}
+          - {os: windows-latest, r: release,  cran: r-release-windows-x86_64}
+          - {os: windows-latest, r: oldrel-1, cran: r-oldrel-windows-x86_64}
+          - {os: macos-latest,   r: release,  cran: r-release-macos-arm64}
+          - {os: macos-latest,   r: oldrel-1, cran: r-oldrel-macos-arm64}
+          - {os: macos-15-intel, r: release,  cran: r-release-macos-x86_64}
+          - {os: macos-15-intel, r: oldrel-1, cran: r-oldrel-macos-x86_64}
+          - {os: ubuntu-latest,  r: release,  cran: r-release-linux-x86_64}
 
     env:
-      R_REMOTES_NO_ERRORS_FROM_WARNINGS: true
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.config.r }}
-          http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
-          extra-repositories: "https://inla.r-inla-download.org/R/testing"
-
-      - name: Install system dependencies on MacOS (X11, gdal)
-        if: runner.os == 'macOS'
-        run: |
-          brew install --cask xquartz
-          brew install pkg-config
-
-      - name: Install system dependencies on Linux (GL)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -y && sudo apt-get install -y libglu1-mesa-dev
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          dependencies: '"all"'
+          # INLA is installed in the next step, so skip Suggests here
+          dependencies: '"hard"'
           extra-packages: |
-             rcmdcheck
+            any::rcmdcheck
+            any::knitr
+            any::remotes
+          needs: check
 
-      - name: Session info
-        run: |
-          options(width = 100)
-          pkgs <- installed.packages()[, "Package"]
-          sessioninfo::session_info(pkgs, include_base = TRUE)
+      - name: Install INLA and its binary
         shell: Rscript {0}
+        run: |
+          remotes::install_github("hrue/r-inla", subdir = "package", upgrade = "never")
+          INLA::inla.stiles.install()
+
+      - name: Test that INLA runs
+        shell: Rscript {0}
+        run: |
+          library(INLA)
+          fit <- inla(y ~ 1, data = data.frame(y = rnorm(20)))
+          stopifnot(!is.null(fit$summary.fixed))
 
       - uses: r-lib/actions/check-r-package@v2
-        env:
-          _R_CHECK_CRAN_INCOMING_REMOTE_: false
         with:
-          args: 'c("--no-manual", "--as-cran")'
+          upload-snapshots: true
+
+  # Linux R-devel and R-patched flavors. INLA is NOT installed,
+  # which also tests that the package behaves well with Suggests missing.
+  containers:
+    name: ${{ matrix.config.cran }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/r-hub/containers/${{ matrix.config.image }}:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {image: ubuntu-clang, cran: r-devel-linux-x86_64-debian-clang}
+          - {image: ubuntu-gcc12, cran: r-devel-linux-x86_64-debian-gcc}
+          - {image: clang20,      cran: r-devel-linux-x86_64-fedora-clang}
+          - {image: atlas,        cran: r-devel-linux-x86_64-fedora-gcc}
+          - {image: ubuntu-next,  cran: r-patched-linux-x86_64}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      _R_CHECK_FORCE_SUGGESTS_: "false"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependencies (without INLA)
+        shell: bash
+        run: |
+          Rscript -e 'if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")'
+          Rscript -e 'pak::local_install_deps(dependencies = c("Depends", "Imports", "LinkingTo"))'
+          Rscript -e 'pak::pkg_install(c("knitr", "rcmdcheck"))'
+
+      - name: Check
+        shell: bash
+        run: |
+          Rscript -e 'rcmdcheck::rcmdcheck(args = c("--as-cran", "--no-manual", "--ignore-vignettes"), build_args = c("--no-manual", "--no-build-vignettes"), error_on = "warning", check_dir = "check")'
+
+      - name: Upload check results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-${{ matrix.config.cran }}
+          path: check

@@ -114,8 +114,11 @@ corr2graphpcor_theta <- function(
       L0[i, ] <- (d0[i]/L0[i,i]) * L0[i,]
   } else {
     if(inherits(iLtheta, "graphpcor")) {
+      print(attr(iLtheta, 'graph'))
+      print(which(as.matrix(attr(iLtheta, 'graph'))>0))
       iLtheta <- which(
         (as.matrix(attr(iLtheta, "graph"))>0) & ilp)
+      print(iLtheta)
     }
     U0correl <- chol(corr)
     Qbase <- chol2inv(U0correl) ## C0^{-1}
